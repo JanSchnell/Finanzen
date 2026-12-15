@@ -516,6 +516,13 @@ tr.eigen td { background: color-mix(in srgb, var(--accent) 8%, transparent); fon
 .r-eingabe input.ungueltig { color: var(--neg); }
 .r-einheit { display: flex; align-items: center; padding: 0 10px; color: var(--muted); font-size: .8rem; background: color-mix(in srgb, var(--line) 45%, transparent); white-space: nowrap; }
 .r-hilfe { font-size: .75rem; color: var(--muted); opacity: .9; }
+.r-titel { display: inline-flex; align-items: center; gap: 6px; }
+.r-info { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--accent); font: italic 700 .72rem/1 Georgia, serif; cursor: pointer; flex: none; }
+.r-info:hover, .r-info.on { background: var(--accent); color: var(--card); border-color: var(--accent); }
+.r-info-text { display: block; font-size: .78rem; line-height: 1.45; color: var(--text); background: color-mix(in srgb, var(--accent) 9%, var(--card)); border-left: 3px solid var(--accent); border-radius: 6px; padding: 7px 10px; }
+.r-info-text[hidden] { display: none; }
+.r-abschnitt[hidden] { display: none; }
+.r-abschnitt { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: .9rem; }
 .r-haken { flex-direction: row !important; align-items: center; gap: 8px !important; color: var(--text) !important; font-size: .88rem !important; }
 .r-form .chip { justify-self: start; }
 .r-ergebnis { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }

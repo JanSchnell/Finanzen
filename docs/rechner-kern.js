@@ -11,8 +11,14 @@ const eur = (v, d = 0) => (v == null || !isFinite(v) ? "–" : fmt(v, d) + " €
 const eurKurz = (v) => (v == null || !isFinite(v) ? "–" : Math.abs(v) >= 1e6 ? fmt(v / 1e6, 2) + " Mio. €" : fmt(v, 0) + " €");
 const monatsZins = (pa) => Math.pow(1 + pa / 100, 1 / 12) - 1;
 const realZins = (r, i) => ((1 + r / 100) / (1 + i / 100) - 1) * 100;
-const jahreMonatenDat = (m) => { m = Math.round(m); const j = Math.floor(m / 12), r = m % 12; return `${j} Jahren${r ? ` ${r} Monat${r > 1 ? "en" : ""}` : ""}`; };
-const jahreMonate = (m) => { m = Math.round(m); const j = Math.floor(m / 12), r = m % 12; return `${j} Jahre${r ? ` ${r} Monat${r > 1 ? "e" : ""}` : ""}`; };
+// Dauer als Text, ohne „0 Jahre“: Dativ („nach 1 Jahr 3 Monaten“) und Nominativ („1 Jahr 3 Monate“)
+const dauerText = (m, dat) => {
+  m = Math.round(m); const j = Math.floor(m / 12), r = m % 12;
+  const jt = j ? `${j} ${j === 1 ? "Jahr" : dat ? "Jahren" : "Jahre"}` : "", mt = r || !j ? `${r} ${r === 1 ? "Monat" : dat ? "Monaten" : "Monate"}` : "";
+  return [jt, mt].filter(Boolean).join(" ");
+};
+const jahreMonatenDat = (m) => dauerText(m, true);
+const jahreMonate = (m) => dauerText(m, false);
 // Deutsche Schreibweise: „300.000“ und „2,5“. Ein Punkt mit genau drei Ziffern danach gilt als Tausenderpunkt.
 const zahlDe = (v) => {
   let t = String(v ?? "").replace(/[\s€%]/g, "");
@@ -137,12 +143,15 @@ function soli(est, splitting) {
 const steuerGesamt = (zve, splitting, kirche) => { const e = einkommensteuer(zve, splitting); return e + soli(e, splitting) + e * (+kirche || 0) / 100; };
 
 // ------------------------------------------------------------ Felder
-// extra: hilfe, regler [min, max, schritt], erweitert (unter „Erweiterte Einstellungen“), wenn (v) => sichtbar?
+// extra: hilfe, info (Erklärung hinter einem ⓘ-Knopf), regler [min, max, schritt], erweitert (unter „Erweiterte Einstellungen“), wenn (v) => sichtbar?,
+//        optional (leer erlaubt, zählt als 0), platzhalter
 
 const feld = (id, label, wert, einheit, extra = {}) => ({ id, label, wert, einheit, ...extra });
 const wahl = (id, label, wert, optionen, extra = {}) => ({ id, label, wert, optionen, typ: "wahl", ...extra });
 const haken = (id, label, wert, extra = {}) => ({ id, label, wert, typ: "haken", ...extra });
 const textFeld = (id, label, wert, extra = {}) => ({ id, label, wert, typ: "text", ...extra });
+// Zwischenüberschrift im Formular, ohne Eingabe (optional mit info und hilfe)
+const abschnitt = (id, label, extra = {}) => ({ id, label, typ: "abschnitt", ...extra });
 const spanneFeld = (std = 2) => feld("spanne", "Bandbreite: Rendite niedriger und höher um", std, "Prozentpunkte", { erweitert: true, regler: [0, 5, 0.5], hilfe: "Zeigt im Diagramm, wie das Ergebnis bei weniger oder mehr Rendite aussieht. 0 schaltet es ab" });
 const steuerFelder = (wenn, fonds = "aktien") => [
   wahl("fonds", "Art der Geldanlage", fonds, TEILFREI.map(([k, n]) => [k, n]), { erweitert: true, wenn }),
@@ -169,21 +178,24 @@ function renderRechner(id, param) {
     <p class="muted small" style="margin-top:20px">Alle Rechner sind Modellrechnungen mit festen Annahmen. Echte Renditen, Zinsen und Preise schwanken. Keine Anlage-, Steuer- oder Finanzierungsberatung.</p>`;
 }
 
+const leer = (t) => String(t ?? "").trim() === "";
+
 // Gespeicherte Eingaben lesen. roh = so wie eingetippt, werte = gerechnete Zahlen, fehlt = sichtbare Felder ohne gültige Zahl
 function rechnerWerte(r) {
   const gespeichert = store.get("rechner_" + r.id, {}) || {};
   const roh = {}, werte = {};
   r.felder.forEach((f) => {
+    if (f.typ === "abschnitt") return;
     const g = gespeichert[f.id];
     if (f.typ === "haken") { roh[f.id] = werte[f.id] = typeof g === "boolean" ? g : f.wert; return; }
     if (f.typ === "wahl") { roh[f.id] = werte[f.id] = f.optionen.some(([v]) => v === g) ? g : f.wert; return; }
     if (f.typ === "text") { roh[f.id] = werte[f.id] = typeof g === "string" ? g.slice(0, 40) : f.wert; return; }
-    roh[f.id] = g != null ? g : zahlText(f.wert);
+    roh[f.id] = g != null ? g : f.wert == null ? "" : zahlText(f.wert);
     const z = zahlDe(roh[f.id]);
-    werte[f.id] = z == null ? f.wert : z;
+    werte[f.id] = z == null ? (f.optional && leer(roh[f.id]) ? 0 : f.wert) : z;
   });
   const sichtbar = (f) => !f.wenn || f.wenn(werte);
-  const fehlt = r.felder.filter((f) => !f.typ && sichtbar(f) && zahlDe(roh[f.id]) == null).map((f) => f.label);
+  const fehlt = r.felder.filter((f) => !f.typ && sichtbar(f) && zahlDe(roh[f.id]) == null && !(f.optional && leer(roh[f.id]))).map((f) => f.label);
   return { roh, werte, fehlt, sichtbar };
 }
 
@@ -195,15 +207,19 @@ function renderEinRechner(r, param) {
   }
   rechnerChart = null;
   const { roh } = rechnerWerte(r);
+  // Beschriftung mit optionalem ⓘ-Knopf; die Erklärung klappt darunter auf
+  const titel = (f) => (f.info ? `<span class="r-titel">${esc(f.label)}<button type="button" class="r-info" data-info="${f.id}" aria-expanded="false" aria-label="Erklärung zu „${esc(f.label)}“">i</button></span>` : esc(f.label));
+  const infoBox = (f) => (f.info ? `<span class="r-info-text" id="rInfo_${f.id}" hidden>${f.info}</span>` : "");
   const feldHtml = (f) => {
     const kopf = `data-feld="${f.id}"`;
+    if (f.typ === "abschnitt") return `<div class="r-abschnitt" ${kopf}><strong>${titel(f)}</strong>${infoBox(f)}${f.hilfe ? `<span class="r-hilfe">${esc(f.hilfe)}</span>` : ""}</div>`;
     if (f.typ === "haken") return `<label class="r-haken" ${kopf}><input type="checkbox" data-r="${f.id}" ${roh[f.id] ? "checked" : ""}> ${esc(f.label)}</label>`;
-    if (f.typ === "wahl") return `<label ${kopf} class="${f.id === "ziel" ? "r-ziel" : ""}">${esc(f.label)}<select data-r="${f.id}">${f.optionen.map(([v, l]) => `<option value="${esc(v)}" ${v === roh[f.id] ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+    if (f.typ === "wahl") return `<label ${kopf} class="${f.id === "ziel" ? "r-ziel" : ""}">${titel(f)}${infoBox(f)}<select data-r="${f.id}">${f.optionen.map(([v, l]) => `<option value="${esc(v)}" ${v === roh[f.id] ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
       ${f.hilfe ? `<span class="r-hilfe">${esc(f.hilfe)}</span>` : ""}</label>`;
-    if (f.typ === "text") return `<label ${kopf}>${esc(f.label)}<span class="r-eingabe"><input type="text" class="r-text" data-r="${f.id}" value="${esc(roh[f.id])}" maxlength="40" autocomplete="off" placeholder="${esc(f.platzhalter || "")}"></span></label>`;
+    if (f.typ === "text") return `<label ${kopf}>${titel(f)}${infoBox(f)}<span class="r-eingabe"><input type="text" class="r-text" data-r="${f.id}" value="${esc(roh[f.id])}" maxlength="40" autocomplete="off" placeholder="${esc(f.platzhalter || "")}"></span></label>`;
     const z = zahlDe(roh[f.id]);
-    return `<label ${kopf}>${esc(f.label)}<span class="r-eingabe"><input type="text" inputmode="decimal" data-r="${f.id}" value="${esc(roh[f.id])}" autocomplete="off"><span class="r-einheit">${esc(f.einheit)}</span></span>
-      ${f.regler ? `<input type="range" class="r-regler" data-regler="${f.id}" min="${f.regler[0]}" max="${f.regler[1]}" step="${f.regler[2]}" value="${z == null ? f.wert : Math.min(Math.max(z, f.regler[0]), f.regler[1])}" aria-label="${esc(f.label)}">` : ""}
+    return `<label ${kopf}>${titel(f)}${infoBox(f)}<span class="r-eingabe"><input type="text" inputmode="decimal" data-r="${f.id}" value="${esc(roh[f.id])}" autocomplete="off" placeholder="${esc(f.platzhalter || "")}"><span class="r-einheit">${esc(f.einheit)}</span></span>
+      ${f.regler ? `<input type="range" class="r-regler" data-regler="${f.id}" min="${f.regler[0]}" max="${f.regler[1]}" step="${f.regler[2]}" value="${z == null ? (f.wert ?? f.regler[0]) : Math.min(Math.max(z, f.regler[0]), f.regler[1])}" aria-label="${esc(f.label)}">` : ""}
       ${f.hilfe ? `<span class="r-hilfe">${esc(f.hilfe)}</span>` : ""}</label>`;
   };
   const haupt = r.felder.filter((f) => !f.erweitert), erw = r.felder.filter((f) => f.erweitert);
@@ -238,6 +254,23 @@ function renderEinRechner(r, param) {
     if (rg && z != null) rg.value = z;
     neu(el.tagName === "SELECT" || el.type === "checkbox");
   });
+  // ⓘ-Knopf: Erklärung ein- und ausblenden (ohne das Eingabefeld zu fokussieren)
+  form.addEventListener("click", (ev) => {
+    const b = ev.target.closest(".r-info");
+    if (!b) return;
+    ev.preventDefault();
+    const box = document.getElementById("rInfo_" + b.dataset.info), auf = box.hidden;
+    box.hidden = !auf; b.setAttribute("aria-expanded", String(auf)); b.classList.toggle("on", auf);
+  });
+  // Beim Antippen eines Feldes den alten Inhalt markieren, damit Tippen ihn gleich ersetzt
+  form.addEventListener("focusin", (ev) => {
+    const el = ev.target;
+    if (el.tagName !== "INPUT" || el.type !== "text") return;
+    setTimeout(() => { if (document.activeElement === el) el.select(); }, 0);
+  });
+  // Ein Klick in ein schon fokussiertes Feld setzt nur den Cursor, wie gewohnt
+  form.addEventListener("mouseup", (ev) => { if (ev.target.tagName === "INPUT" && ev.target.type === "text" && ev.target.dataset.markiert !== "1") { ev.target.dataset.markiert = "1"; ev.preventDefault(); } });
+  form.addEventListener("focusout", (ev) => { if (ev.target.dataset) delete ev.target.dataset.markiert; });
   const erwEl = document.getElementById("rErw");
   if (erwEl) erwEl.addEventListener("toggle", () => store.set("rechner_erw_" + r.id, erwEl.open));
   document.getElementById("rReset").addEventListener("click", () => { store.set("rechner_" + r.id, {}); renderEinRechner(r); });

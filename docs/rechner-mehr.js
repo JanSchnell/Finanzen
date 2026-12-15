@@ -30,6 +30,7 @@ function auffuellen(pos, geld) {
   return pos.map((p) => Math.max(0, p.z / 100 * hi - p.w));
 }
 
+// Beispielpositionen, nur als Platzhalter (graue Schrift); die Felder selbst starten leer
 const POS_STD = [["Aktien Welt", 42000, 60], ["Schwellenländer", 6500, 10], ["Anleihen", 21000, 25], ["Gold", 3500, 5], ["", 0, 0], ["", 0, 0]];
 
 RECHNER.push(
@@ -38,15 +39,22 @@ RECHNER.push(
     id: "rebalancing", gruppe: "sparen", titel: "Rebalancing", icon: "⚖️",
     kurz: "Depot wieder auf die Zielaufteilung bringen: was kaufen, was verkaufen, oder wie die Sparrate aufteilen, ganz ohne Verkauf.",
     felder: [
-      wahl("modus", "Wie möchtest du umschichten?", "kauf", [["kauf", "nur mit neuem Geld kaufen (keine Verkäufe, keine Steuer)"], ["voll", "kaufen und verkaufen (genau aufs Ziel)"], ["rate", "Sparrate passend aufteilen"]]),
-      feld("geld", "Neues Geld (Einmalbetrag)", 3000, "€", { wenn: (v) => v.modus !== "rate", regler: [0, 50000, 500], hilfe: "Beim Verkaufen optional, 0 heißt nur umschichten" }),
-      feld("rate", "Sparrate pro Monat", 500, "€", { wenn: (v) => v.modus === "rate", regler: [0, 5000, 25] }),
+      wahl("modus", "Wie möchtest du umschichten?", "kauf", [["kauf", "nur mit neuem Geld kaufen (keine Verkäufe, keine Steuer)"], ["voll", "kaufen und verkaufen (genau aufs Ziel)"], ["rate", "Sparrate passend aufteilen"]], {
+        info: "<strong>Nur kaufen:</strong> Du legst einmalig Geld nach, und es geht an die Positionen, die zu klein geworden sind.<br><strong>Kaufen und verkaufen:</strong> Zu große Positionen werden verkauft, zu kleine gekauft, danach stimmt die Aufteilung genau. Auf Gewinne fällt Steuer an.<br><strong>Sparrate aufteilen:</strong> Du sparst jeden Monat und lenkst die Rate eine Zeit lang in die zu kleinen Positionen. Der Rechner sagt dir auch, wie lange.",
+      }),
+      feld("geld", "Neues Geld (Einmalbetrag)", 3000, "€", { wenn: (v) => v.modus !== "rate", regler: [0, 50000, 500], hilfe: "Beim Verkaufen optional, 0 heißt nur umschichten", info: "Geld, das du <em>zusätzlich</em> einmalig ins Depot steckst, z. B. Bonus oder Erspartes vom Tagesgeld. Nicht der heutige Depotwert, den trägst du unten je Position ein." }),
+      feld("rate", "Sparrate pro Monat", 500, "€", { wenn: (v) => v.modus === "rate", regler: [0, 5000, 25], info: "Der Betrag, den du jeden Monat insgesamt in dieses Depot sparst, über alle Sparpläne zusammen." }),
+      abschnitt("pos", "Deine Positionen", {
+        hilfe: "Eine Zeile pro Anlage. Leere Zeilen werden ignoriert.",
+        info: "<strong>Name:</strong> frei wählbar, z. B. der ETF oder die Anlageklasse.<br><strong>Wert heute:</strong> was die Position <em>jetzt</em> wert ist, laut Depotübersicht (Kurswert, nicht der Kaufpreis).<br><strong>Zielanteil:</strong> wie viel Prozent vom ganzen Depot diese Position haben <em>soll</em>, also deine Wunschaufteilung. Alle Zielanteile zusammen ergeben 100 %.<br>Beispiel 70/30: Aktien Welt 70 %, Anleihen 30 %.",
+      }),
       ...POS_STD.flatMap(([n, w, z], i) => [
-        textFeld(`n${i + 1}`, `Position ${i + 1}`, n, { zeile: "p" + i, platzhalter: "z. B. Anleihen" }),
-        feld(`w${i + 1}`, "Wert heute", w, "€", { zeile: "p" + i }),
-        feld(`z${i + 1}`, "Ziel", z, "%", { zeile: "p" + i }),
+        textFeld(`n${i + 1}`, `Position ${i + 1}`, "", { zeile: "p" + i, platzhalter: n ? `z. B. ${n}` : "Name" }),
+        feld(`w${i + 1}`, "Wert heute", null, "€", { zeile: "p" + i, optional: true, platzhalter: w ? zahlText(w) : "0" }),
+        feld(`z${i + 1}`, "Zielanteil", null, "%", { zeile: "p" + i, optional: true, platzhalter: z ? zahlText(z) : "0" }),
       ]),
-      feld("toleranz", "Umschichten erst ab einer Abweichung von", 5, "Prozentpunkten", { erweitert: true, regler: [0, 15, 0.5], hilfe: "Viele schichten nur um, wenn eine Position mehr als 5 Prozentpunkte vom Ziel abweicht" }),
+      feld("toleranz", "Umschichten erst ab einer Abweichung von", 5, "Prozentpunkten", { erweitert: true, regler: [0, 15, 0.5], hilfe: "Viele schichten nur um, wenn eine Position mehr als 5 Prozentpunkte vom Ziel abweicht",
+        info: "Dein Spielraum: Soll eine Position 60 % haben und liegt bei 63 %, sind das 3 Prozentpunkte Abweichung. Bei 5 Prozentpunkten Spielraum wäre das noch in Ordnung, erst ab 65 % oder unter 55 % solltest du handeln." }),
       haken("steuer", "Steuer auf Verkäufe schätzen", true, { erweitert: true, wenn: (v) => v.modus === "voll" }),
       feld("gewinn", "Anteil Kursgewinn am Wert", 30, "%", { erweitert: true, wenn: (v) => v.modus === "voll" && v.steuer, hilfe: "Wie viel vom heutigen Wert sind Gewinne? Steht im Depot als Gewinn/Verlust" }),
       ...steuerFelder((v) => v.modus === "voll" && v.steuer),
@@ -58,9 +66,9 @@ RECHNER.push(
         if (!name && !w && !z) continue;
         pos.push({ name: name || `Position ${i}`, w, z });
       }
-      if (pos.length < 2) return { fehler: "Bitte mindestens zwei Positionen mit Wert oder Zielanteil eintragen." };
+      if (pos.length < 2) return { fehler: "Trag mindestens zwei Positionen ein: Name, heutiger Wert und Zielanteil in Prozent. Ein Tipp auf ⓘ bei „Deine Positionen“ erklärt die Felder." };
       const zs = pos.reduce((s, p) => s + p.z, 0);
-      if (Math.abs(zs - 100) > 0.05) return { fehler: `Die Zielanteile ergeben zusammen ${fmt(zs, 1)} %. Bitte so anpassen, dass es genau 100 % sind.` };
+      if (Math.abs(zs - 100) > 0.05) return { fehler: `Die Zielanteile ergeben zusammen ${fmt(zs, 1)} %${zs < 100 ? `, es fehlen noch ${fmt(100 - zs, 1)} %` : `, das sind ${fmt(zs - 100, 1)} % zu viel`}. Bitte so anpassen, dass es genau 100 % sind.` };
       const W = pos.reduce((s, p) => s + p.w, 0);
       const E = v.modus === "rate" ? Math.max(0, v.rate) : Math.max(0, v.geld);
       if (W + E <= 0) return { fehler: "Bitte Werte für die Positionen eintragen." };
@@ -75,49 +83,84 @@ RECHNER.push(
       if (v.modus === "voll" && v.steuer && verk > 0) steuer = Math.max(0, verk * v.gewinn / 100 * (1 - tfQuote(v.fonds)) - +v.pausch) * steuerSatz(v.kirche);
       // Ohne Verkauf ganz aufs Ziel: so viel Geld wäre nötig
       const voll = pos.some((p) => p.w > 0 && p.z === 0) ? null : Math.max(...pos.filter((p) => p.z > 0).map((p) => p.w / (p.z / 100))) - W;
-      // Sparrate: Monate, bis alle Positionen in der Toleranz liegen (ohne Kursbewegung)
-      let monate = null;
-      if (v.modus === "rate" && E > 0) {
-        const sim = pos.map((p) => ({ ...p }));
-        for (let m = 0; m <= 600; m++) {
-          const S = sim.reduce((s, p) => s + p.w, 0);
-          if (S > 0 && sim.every((p) => Math.abs(p.w / S * 100 - p.z) <= v.toleranz)) { monate = m; break; }
-          auffuellen(sim, E).forEach((b, i) => { sim[i].w += b; });
-        }
-      }
       const inTol = Math.abs(maxAb.ab) <= v.toleranz;
       const aktionen = pos.filter((p) => Math.abs(p.d) >= 1).sort((a, b) => Math.abs(b.d) - Math.abs(a.d))
         .map((p) => `${p.d > 0 ? "kaufe" : "verkaufe"} <strong>${eur(Math.abs(p.d))}</strong> ${esc(p.name)}`);
       const liste = (a) => (a.length > 1 ? a.slice(0, -1).join(", ") + " und " + a[a.length - 1] : a[0] || "");
-      let satz;
-      if (v.modus === "rate") satz = `Teile deine ${eur(E)} im Monat so auf: ${liste(aktionen)}. ${monate === 0 ? "Alle Positionen liegen schon im Rahmen." : monate != null ? `Ohne Kursbewegungen liegt dann nach etwa <strong>${jahreMonatenDat(monate)}</strong> jede Position höchstens ${fmt(v.toleranz, 1)} Prozentpunkte vom Ziel entfernt.` : "Mit dieser Sparrate dauert es sehr lange, bis das Ziel erreicht ist."}`;
-      else if (v.modus === "voll") satz = aktionen.length ? `${inTol && !E ? `Alle Positionen liegen innerhalb von ±${fmt(v.toleranz, 1)} Prozentpunkten, nach deiner Regel ist Umschichten nicht nötig. Genau aufs Ziel kämst du so: ` : "Für die genaue Zielaufteilung: "}${liste(aktionen)}.${steuer > 0 ? ` Auf die Verkäufe fallen geschätzt <strong>${eur(steuer)}</strong> Steuer an.` : ""}` : "Dein Depot entspricht schon der Zielaufteilung.";
-      else satz = E > 0 ? `Mit ${eur(E)} neuem Geld: ${liste(aktionen)}. Danach weicht keine Position mehr als <strong>${fmt(maxNach, 1)} Prozentpunkte</strong> vom Ziel ab.${voll != null && voll > E ? ` Um ganz ohne Verkauf genau aufs Ziel zu kommen, bräuchtest du ${eur(voll)}.` : ""}` : "Trage neues Geld ein, das verteilt werden soll.";
-      const kacheln = [
-        ["Größte Abweichung heute", `${maxAb.ab > 0 ? "+" : ""}${fmt(maxAb.ab, 1)} Pp.`, `${esc(maxAb.name)}: ${fmt(maxAb.ist, 1)} % statt ${fmt(maxAb.z, 1)} %`, inTol ? "pos" : "neg"],
-        ["Größte Abweichung danach", `${fmt(maxNach, 1)} Pp.`, v.modus === "rate" ? "nach dem ersten Monat" : "nach dem Umschichten", "stark"],
-        ["Depotwert danach", eur(T), E ? `davon ${eur(E)} neu` : "ohne neues Geld"],
-      ];
-      if (v.modus === "voll") kacheln.push(["Verkaufen", eur(verk)], ["Kaufen", eur(kauf)]);
-      if (steuer > 0) kacheln.push(["Steuer auf Verkäufe ca.", eur(steuer), "Abgeltungsteuer nach Teilfreistellung und Pauschbetrag", "neg"]);
-      else if (v.modus === "voll" && v.steuer && verk > 0) kacheln.push(["Steuer auf Verkäufe", eur(0), "der Gewinn bleibt im Sparer-Pauschbetrag", "pos"]);
-      if (v.modus === "kauf" && voll != null) kacheln.push(["Für das genaue Ziel ohne Verkauf nötig", eur(Math.max(0, voll)), "neues Geld insgesamt"]);
-      if (v.modus === "rate") kacheln.push(["Im Rahmen nach", monate == null ? "über 50 Jahre" : monate === 0 ? "schon jetzt" : jahreMonate(monate), `±${fmt(v.toleranz, 1)} Pp., ohne Kursbewegungen`]);
+      const normal = pos.map((p) => p.z / 100 * E); // Aufteilung nach Zielanteilen, sobald das Depot auf dem Ziel ist
+      let satz, text = "", kacheln;
+
+      if (v.modus === "rate") {
+        // Monat für Monat durchspielen (ohne Kursbewegungen): wie lange angepasst sparen, bis die Rate wieder normal nach Ziel aufgeteilt werden kann?
+        const sim = pos.map((p) => ({ ...p })), monatsKauf = [];
+        let zielMonat = null, rahmenMonat = null;
+        for (let m = 0; m <= 600 && E > 0; m++) {
+          const S = sim.reduce((s, p) => s + p.w, 0);
+          if (rahmenMonat == null && S > 0 && sim.every((p) => Math.abs(p.w / S * 100 - p.z) <= v.toleranz)) rahmenMonat = m;
+          const k = auffuellen(sim, E);
+          if (k.every((b, i) => Math.abs(b - normal[i]) < 0.5)) { zielMonat = m; break; }
+          monatsKauf.push(k);
+          k.forEach((b, i) => { sim[i].w += b; });
+        }
+        // Monate mit (auf den Euro) gleicher Aufteilung zu Abschnitten zusammenfassen
+        const phasen = [];
+        monatsKauf.forEach((k, m) => {
+          const l = phasen[phasen.length - 1];
+          if (l && k.every((b, i) => Math.abs(b - l.k[i]) < 1)) l.bis = m + 1; else phasen.push({ von: m + 1, bis: m + 1, k });
+        });
+        const zeitraum = (ph) => (ph.von === ph.bis ? `Monat ${ph.von}` : `Monat ${ph.von} bis ${ph.bis}`);
+        const normalText = liste(pos.filter((p) => p.z > 0).map((p) => `<strong>${eur(p.z / 100 * E)}</strong> ${esc(p.name)}`));
+        const nullPos = pos.filter((p) => p.z === 0 && p.w > 0);
+        const rahmen = `±${fmt(v.toleranz, 1)} Prozentpunkten`;
+        if (!E) satz = "Trage deine monatliche Sparrate ein.";
+        else if (zielMonat === 0) satz = `Dein Depot liegt schon genau auf der Zielaufteilung. Teile deine ${eur(E)} einfach nach deinen Zielanteilen auf: ${normalText}.`;
+        else if (zielMonat == null) satz = `Teile deine ${eur(E)} im ersten Monat so auf: ${liste(aktionen)}. ${nullPos.length ? `Weil ${liste(nullPos.map((p) => esc(p.name)))} den Zielanteil 0 % ${nullPos.length > 1 ? "haben" : "hat"}, kommst du ohne Verkauf nie ganz aufs Ziel.` : "Mit dieser Sparrate dauert es über 50 Jahre bis zum Ziel."} Schneller geht es mit einem Einmalbetrag oder mit „kaufen und verkaufen“.`;
+        else {
+          const tipp = zielMonat > 3 ? " Weil sich Kurse bewegen, trag am besten alle drei Monate die aktuellen Depotwerte ein und rechne neu." : "";
+          satz = `Spare <strong>${jahreMonate(zielMonat)}</strong> lang mit angepasster Aufteilung${phasen.length > 1 ? " (die Beträge ändern sich unterwegs, siehe Fahrplan)" : ""}. Im ${phasen.length > 1 ? "ersten Monat" : "Monat"}: ${liste(aktionen)}.
+            Danach ist dein Depot ohne Kursbewegungen wieder genau auf dem Ziel, und du teilst die ${eur(E)} ganz normal nach deinen Zielanteilen auf: ${normalText}.
+            ${rahmenMonat === 0 ? `Alle Positionen liegen schon heute innerhalb deines Spielraums von ${rahmen}, die Anpassung ist also Feinschliff.` : rahmenMonat != null && rahmenMonat < zielMonat ? `Innerhalb deines Spielraums von ${rahmen} bist du schon nach ${jahreMonatenDat(rahmenMonat)}.` : ""}${tipp}`;
+        }
+        if (E > 0 && zielMonat !== 0) {
+          const zeilen = phasen.slice(0, 12).map((ph) => [zeitraum(ph), ...ph.k]);
+          if (zielMonat != null) zeilen.push([`ab Monat ${zielMonat + 1}, dauerhaft`, ...normal]);
+          text = `<div class="card"><h3 style="margin:0 0 4px">Fahrplan für deine Sparrate</h3>
+            <p class="muted small" style="margin:0 0 8px">So viel geht jeden Monat in welche Position. Gerechnet ohne Kursbewegungen.</p>
+            ${tabelleHtml({ kopf: ["Zeitraum", ...pos.map((p) => p.name)], formate: ["text", ...pos.map(() => "eur")], zeilen })}</div>`;
+        }
+        kacheln = [
+          ["Größte Abweichung heute", `${maxAb.ab > 0 ? "+" : ""}${fmt(maxAb.ab, 1)} Pp.`, `${esc(maxAb.name)}: ${fmt(maxAb.ist, 1)} % statt ${fmt(maxAb.z, 1)} %`, inTol ? "pos" : "neg"],
+          ["Angepasst sparen für", !E ? "–" : zielMonat == null ? "über 50 Jahre" : zielMonat === 0 ? "nicht nötig" : jahreMonate(zielMonat), zielMonat ? `danach normal nach Zielanteilen` : "ohne Kursbewegungen", "stark"],
+          ["Im Spielraum nach", !E ? "–" : rahmenMonat == null ? "über 50 Jahre" : rahmenMonat === 0 ? "schon jetzt" : jahreMonate(rahmenMonat), `±${fmt(v.toleranz, 1)} Pp., ohne Kursbewegungen`],
+        ];
+      } else {
+        if (v.modus === "voll") satz = aktionen.length ? `${inTol && !E ? `Alle Positionen liegen innerhalb von ±${fmt(v.toleranz, 1)} Prozentpunkten, nach deiner Regel ist Umschichten nicht nötig. Genau aufs Ziel kämst du so: ` : "Für die genaue Zielaufteilung: "}${liste(aktionen)}.${steuer > 0 ? ` Auf die Verkäufe fallen geschätzt <strong>${eur(steuer)}</strong> Steuer an.` : ""}` : "Dein Depot entspricht schon der Zielaufteilung.";
+        else satz = E > 0 ? `Mit ${eur(E)} neuem Geld: ${liste(aktionen)}. Danach weicht keine Position mehr als <strong>${fmt(maxNach, 1)} Prozentpunkte</strong> vom Ziel ab.${voll != null && voll > E ? ` Um ganz ohne Verkauf genau aufs Ziel zu kommen, bräuchtest du ${eur(voll)}.` : ""}` : "Trage neues Geld ein, das verteilt werden soll.";
+        kacheln = [
+          ["Größte Abweichung heute", `${maxAb.ab > 0 ? "+" : ""}${fmt(maxAb.ab, 1)} Pp.`, `${esc(maxAb.name)}: ${fmt(maxAb.ist, 1)} % statt ${fmt(maxAb.z, 1)} %`, inTol ? "pos" : "neg"],
+          ["Größte Abweichung danach", `${fmt(maxNach, 1)} Pp.`, "nach dem Umschichten", "stark"],
+          ["Depotwert danach", eur(T), E ? `davon ${eur(E)} neu` : "ohne neues Geld"],
+        ];
+        if (v.modus === "voll") kacheln.push(["Verkaufen", eur(verk)], ["Kaufen", eur(kauf)]);
+        if (steuer > 0) kacheln.push(["Steuer auf Verkäufe ca.", eur(steuer), "Abgeltungsteuer nach Teilfreistellung und Pauschbetrag", "neg"]);
+        else if (v.modus === "voll" && v.steuer && verk > 0) kacheln.push(["Steuer auf Verkäufe", eur(0), "der Gewinn bleibt im Sparer-Pauschbetrag", "pos"]);
+        if (v.modus === "kauf" && voll != null) kacheln.push(["Für das genaue Ziel ohne Verkauf nötig", eur(Math.max(0, voll)), "neues Geld insgesamt"]);
+      }
       return {
-        satz, kacheln,
+        satz, kacheln, text,
         chart: { typ: "bar", format: "pct", markierung: false, labels: pos.map((p) => p.name), reihen: [
           { name: "Heute", daten: pos.map((p) => p.ist), farbe: "--muted" },
           { name: "Ziel", daten: pos.map((p) => p.z), farbe: "--accent" },
           { name: v.modus === "rate" ? "Nach 1 Monat" : "Danach", daten: pos.map((p) => p.nach), farbe: "--pos" },
         ] },
         tabelle: {
-          titel: "Tabelle je Position", kopf: ["Position", "Wert heute", "Anteil heute", "Ziel", "Abweichung (Pp.)", v.modus === "rate" ? "Pro Monat kaufen" : "Kaufen (+) / Verkaufen (−)", "Anteil danach"],
+          titel: "Tabelle je Position", kopf: ["Position", "Wert heute", "Anteil heute", "Ziel", "Abweichung (Pp.)", v.modus === "rate" ? "Im 1. Monat kaufen" : "Kaufen (+) / Verkaufen (−)", "Anteil danach"],
           formate: ["text", "eur", "pct1", "pct1", "zahl1", "eur", "pct1"], zeilen: pos.map((p) => [p.name, p.w, p.ist, p.z, p.ab, p.d, p.nach]),
         },
       };
     },
     erklaerung: `<p>Mit der Zeit laufen die Teile eines Depots auseinander: Was gut lief, wird größer, das Risiko verschiebt sich. Rebalancing bringt die Aufteilung zurück aufs Ziel.</p>
-      <p><strong>Nur kaufen:</strong> Das neue Geld geht an die untergewichteten Positionen, und zwar so, dass sie sich alle gleichmäßig dem Ziel nähern. Es wird nichts verkauft, also fällt keine Steuer an. <strong>Sparrate aufteilen</strong> funktioniert genauso, nur jeden Monat. Kursbewegungen sind dabei nicht eingerechnet.</p>
+      <p><strong>Nur kaufen:</strong> Das neue Geld geht an die untergewichteten Positionen, und zwar so, dass sie sich alle gleichmäßig dem Ziel nähern. Es wird nichts verkauft, also fällt keine Steuer an. <strong>Sparrate aufteilen</strong> funktioniert genauso, nur jeden Monat. Der Rechner spielt das Monat für Monat durch: Erst fließt die Rate nur in die zu kleinen Positionen, nach und nach kommen die anderen dazu, bis das Depot genau auf dem Ziel ist. Ab dann teilst du die Rate einfach nach den Zielanteilen auf. Kursbewegungen sind dabei nicht eingerechnet, deshalb lohnt es sich, alle paar Monate mit den aktuellen Werten neu zu rechnen.</p>
       <p><strong>Kaufen und verkaufen:</strong> Jede Position wird genau auf den Zielanteil gebracht. Auf den Gewinnanteil der Verkäufe fällt Abgeltungsteuer an (nach Teilfreistellung und Sparer-Pauschbetrag). Verkäufe sind deshalb im Depot meist die letzte Wahl.</p>
       <p>Verbreitete Regeln: einmal im Jahr prüfen, oder umschichten, sobald eine Position mehr als 5 Prozentpunkte vom Ziel abweicht.</p>`,
   },
